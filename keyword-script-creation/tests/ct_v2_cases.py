@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""CT16–CT35 正负例回归（V2.0 图像资产层 + V2.13 场景卡与节奏）。
+"""CT16–CT36 正负例回归（V2.0 图像资产层 + V2.13 场景卡与节奏 + V2.14 动作连续性）。
 
 用法：python tests/ct_v2_cases.py
 设计原则：每条规则给一个「该报」和一个「不该报」的样例——规则只有在两边都成立时才算落地。
@@ -794,6 +794,120 @@ def case_ct35_rhythm():
            ct_rules.check_storyboard({"schema": "sbdata/1", "units": mixed}), "CT35", "warning", want=False)
 
 
+
+def case_ct36_continuity():
+    """CT36 动作连续性：串行清单 / 缺缓动词 / 缺微动作。"""
+    def u(**kw):
+        d = {"id": "U1", "duration": 12.0}
+        d.update(kw)
+        return d
+
+    good = u(action="她从椅子上撑起，走两步时手已经伸向窗帘，站定的同时把帘子拉开一道缝，"
+                    "呼吸还没匀过来，指尖在帘布上停了一下")
+    expect("CT36 重叠写法 → 不报",
+           ct_rules.check_storyboard({"schema": "sbdata/1", "units": [good]}), "CT36", "warning", want=False)
+
+    serial = u(action="她站起来，然后走到窗边，接着抬起手，随后拉开窗帘")
+    expect("CT36 串行清单 → warning",
+           ct_rules.check_storyboard({"schema": "sbdata/1", "units": [serial]}), "CT36", "warning", want=True)
+
+    no_ease = u(action="他把桌上的纸推过去，拿起杯子放到窗台上")
+    expect("CT36 长动作缺缓动词 → warning",
+           ct_rules.check_storyboard({"schema": "sbdata/1", "units": [no_ease]}), "CT36", "warning", want=True)
+
+    no_micro = u(action="她转身走向门口，把门推开")
+    expect("CT36 没有微动作 → warning",
+           ct_rules.check_storyboard({"schema": "sbdata/1", "units": [no_micro]}), "CT36", "warning", want=True)
+
+    short = u(action="她点头")
+    expect("CT36 极短动作 → 不报缺缓动词",
+           ct_rules.check_storyboard({"schema": "sbdata/1", "units": [short]}), "CT36", "warning", want=False)
+
+    g = {"no": "S03-XZ-001", "duration": 10.0, "model": "2.0",
+         "shots": [{"id": "1", "act": "他抬眼瞥她一下，视线还没收回来，筷子已经往碗里去了，"
+                                        "喉结动了一下"}]}
+    expect("CT36 关键词层重叠写法 → 不报",
+           ct_rules.check_keyword({"schema": "kwdata/1", "groups": [g]}), "CT36", "warning", want=False)
+
+    g2 = {"no": "S03-XZ-002", "duration": 10.0, "model": "2.0",
+          "shots": [{"id": "1", "act": "他把碗放下，然后站起来，接着往门口走"}]}
+    expect("CT36 关键词层串行清单 → warning",
+           ct_rules.check_keyword({"schema": "kwdata/1", "groups": [g2]}), "CT36", "warning", want=True)
+
+
+def case_ct37_subject():
+    """CT37 主体：动作没写谁在做 / 集体词 / 主体不在锚点表。"""
+    def g(shots, **kw):
+        d = {"no": "S03-XZ-001", "duration": 10.0, "model": "2.0",
+             "stage": "车厢中段，王桂兰站着、面向车尾", "shots": shots}
+        d.update(kw)
+        return d
+
+    base = {"schema": "kwdata/1",
+            "characters": [{"id": "王桂兰"}, {"id": "林晓"}]}
+
+    # ① 有主语 → 不报
+    ok = g([{"id": "1", "state": "王桂兰（站，座旁，面向车尾，车厢中段）",
+             "pic": "王桂兰的上半身", "act": "王桂兰下唇先动、上唇后跟"}])
+    expect("CT37 动作带主体 → 不报",
+           ct_rules.check_keyword(dict(base, groups=[ok])), "CT37", "warning", want=False)
+
+    # ① 无主语且有他人 → 报
+    bad = g([{"id": "1", "state": "王桂兰（站，座旁，面向车尾，车厢中段）",
+              "pic": "王桂兰与林晓同框", "act": "下唇先动、上唇后跟，说完即闭"}])
+    expect("CT37 动作没写谁在做 → warning",
+           ct_rules.check_keyword(dict(base, groups=[bad])), "CT37", "warning", want=True)
+
+    # ② 集体词
+    pron = g([{"id": "1", "state": "王桂兰（站，座旁，面向车尾，车厢中段）",
+               "pic": "车厢里两个人", "act": "两人同时后退半步"}])
+    expect("CT37 集体词 → warning",
+           ct_rules.check_keyword(dict(base, groups=[pron])), "CT37", "warning", want=True)
+
+    # ③ 主体不在锚点表
+    stray = g([{"id": "1", "who": "陌生人", "state": "陌生人（站，门口，面向车内，车厢前段）",
+                "pic": "门口", "act": "陌生人抬脚迈上车"}])
+    expect("CT37 主体不在锚点表 → warning",
+           ct_rules.check_keyword(dict(base, groups=[stray])), "CT37", "warning", want=True)
+
+    # 纯环境镜头（画面里没人）不报
+    env = g([{"id": "1", "pic": "吊环占画面上缘", "act": "吊环整排甩起约8厘米"}])
+    expect("CT37 纯环境镜头 → 不报",
+           ct_rules.check_keyword(dict(base, groups=[env])), "CT37", "warning", want=False)
+
+
+def case_ct38_state():
+    """CT38 状态锚：整组没有 / 缺位置 / 缺姿态。"""
+    def g(shots, **kw):
+        d = {"no": "S03-XZ-002", "duration": 10.0, "model": "2.0", "shots": shots}
+        d.update(kw)
+        return d
+
+    base = {"schema": "kwdata/1"}
+
+    empty = g([{"id": "1", "pic": "她把碗推过去", "act": "她抬手把碗推过去"}])
+    expect("CT38 整组没有状态锚 → warning",
+           ct_rules.check_keyword(dict(base, groups=[empty])), "CT38", "warning", want=True)
+
+    good = g([{"id": "1", "state": "王桂兰（站，座旁偏左一步，面向车尾，车厢中段）",
+               "pic": "她抬手", "act": "她抬手把碗推过去"}])
+    expect("CT38 四要素齐 → 不报",
+           ct_rules.check_keyword(dict(base, groups=[good])), "CT38", "warning", want=False)
+
+    no_place = g([{"id": "1", "state": "王桂兰（坐着）", "pic": "她抬手", "act": "她抬手把碗推过去"}])
+    expect("CT38 只有姿态没有位置 → warning",
+           ct_rules.check_keyword(dict(base, groups=[no_place])), "CT38", "warning", want=True)
+
+    no_post = g([{"id": "1", "state": "在桌边，面向门口", "pic": "她抬手", "act": "她抬手把碗推过去"}])
+    expect("CT38 只有位置没有姿态 → warning",
+           ct_rules.check_keyword(dict(base, groups=[no_post])), "CT38", "warning", want=True)
+
+    stage_only = g([{"id": "1", "pic": "她抬手", "act": "她抬手把碗推过去"}],
+                   stage="承接上一组末帧：她坐在桌边")
+    expect("CT38 有组级 stage → 不报整组缺失",
+           ct_rules.check_keyword(dict(base, groups=[stage_only])), "CT38", "warning", want=False)
+
+
 def main():
     for fn in (case_ct16, case_ct20, case_ct17, case_ct17_dur, case_ct18, case_ct18_hex,
                case_ct19, case_ct21, case_ct24, case_assets, case_ct25_cover, case_no_false_red,
@@ -804,10 +918,11 @@ def main():
                case_ct29_audios, case_ct28_prefix,
                case_ct25_shotdim, case_ct30_voice, case_ct31_roles,
                case_ct32_prompt, case_ct33_contract,
-               case_ct34_scene, case_ct35_rhythm):
+               case_ct34_scene, case_ct35_rhythm, case_ct36_continuity,
+               case_ct37_subject, case_ct38_state):
         print("\n--- %s" % fn.__name__)
         fn()
-    print("\n%s" % ("CT16–CT35 正负例全部通过。" if not FAILS
+    print("\n%s" % ("CT16–CT38 正负例全部通过。" if not FAILS
                     else "失败 %d 项：%s" % (len(FAILS), "；".join(FAILS))))
     return 0 if not FAILS else 1
 

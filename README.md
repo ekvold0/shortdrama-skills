@@ -105,7 +105,7 @@ keyword-script-creation/
   lib/                  att3_face/att4_dialogue/att5_sound/att6_edit 四个生成库 + cine_tech
   scripts/              ingest.py、build_xlsx.py、verify.py、ct_rules.py
   examples/             一个竖屏短剧的完整示例（数据 + xlsx）
-  tests/                回归：run_all.py、ct_v2_cases.py（CT16–CT35 正负例）、fixtures/
+  tests/                回归：run_all.py、ct_v2_cases.py（CT16–CT38 正负例）、fixtures/
 
 drama-pipeline-gate/
   SKILL.md              什么时候必须跑、阈值、交付说明要写什么、已知边界
@@ -118,7 +118,7 @@ drama-pipeline-gate/
                         selftest.py（切镜/黑帧/账目自检）
 ```
 
-## 机器校验：CT00—CT35
+## 机器校验：CT00—CT38
 
 两个技能各带一份同源的 `scripts/ct_rules.py`，由 `verify.py` 调用，`--strict` 时只有 error 会让退出码变 1，warning 不挡交付。
 
@@ -139,7 +139,7 @@ drama-pipeline-gate/
 | CT14 | 一集运动轴种类 <4（给了很多组却只用一种运镜） | warning | 关键词 |
 | CT15 | 相邻 3 个组/单元时长完全一样（一个速度走到底） | warning | 两层 |
 
-### CT16—CT35（图像资产层与投喂层，V2.0—V2.13）
+### CT16—CT38（图像资产层、投喂层与写法层，V2.0—V2.15）
 
 | 码 | 查什么 | 级别 |
 |---|---|---|
@@ -161,6 +161,9 @@ drama-pipeline-gate/
 | CT33 | 数据契约：缺 `schema`、`meta` 键名像笔误（如 `epsoide`）、资产 id 重复 | error / warning |
 | CT34 | 场景卡：场景没写光线从哪来（光源类型/来向/色温/光比）、只写「光线柔和」这类无来源的光、没写拍摄规格（写实装 ARRI） | warning |
 | CT35 | 节奏反模式：连续 4 个单元同一景别开场（景别强迫症）、单元内 ≥3 镜而时长极差 ≤0.3 秒（平均切镜）、单组超 8 镜 | warning |
+| CT36 | 动作连续性：串行清单（≥2 个「然后/接着」且无「同时/已经/还没」）、长动作缺缓动词、整段没有微动作 | warning |
+| CT37 | 动作主体：动作句有动词却不以主体（人名／她他／身体部位）开头且画面里有人；画面里多人却用「两人/他们/一人」；`who` 里的名字不在角色锚点表 | warning |
+| CT38 | 状态锚：组级 `stage` 与各镜 `state` 全空；`state` 只有姿态没位置、或只有位置没姿态 | warning |
 
 改了 `ct_rules.py` 记得两边同步复制（`tests/run_all.py` 第 8 步会自动比对两侧 hash），否则一边过的稿子另一边被拦。
 
@@ -171,7 +174,7 @@ drama-pipeline-gate/
 
 ## 更新记录
 
-见 [CHANGELOG.md](CHANGELOG.md)。最近一次是 **2026-11-26（V2.12）**：图像资产层落地——站位图/色卡/角色设计卡/分镜图四类资产、记录镜头定式、参考链拆成身份链与空间链、机器校验扩到 CT16–CT33；分镜图按组时长决定是否挂（≤15 秒走 2.0 不用、>15 秒才挂）；素材上限与提示词字数按平台实测写死（9/10/30 图、4000/10000 字）。上一次 **2026-11-19**：闸门脚本装回仓库、素材回读真的能回读——切镜改用 PySceneDetect（HSV 加权，「红→绿」这种亮度几乎相同的切点不再漏）、新增黑帧判定与 `selftest.py`、`build_xlsx.py` 改 EP07 音频口径（样例 11 条红降到 0）、41 运镜库补「速度／缓动」十词。上一次 **2026-11-12**：从 lemo-opuscar 补四份写法库（关键词 49 节奏与可读性、52 表演三拍；分镜 45 表演与动作衔接、48 节奏与剪辑），机器校验扩到 CT13–CT15。上一次 **2026-11-11**：接入八份写法库（关键词 41/42/48/55、分镜 43/44/46/47），扩到 CT09–CT12。发版与打 tag 的流程见 [RELEASE.md](RELEASE.md)。
+见 [CHANGELOG.md](CHANGELOG.md)。最近一次是 **2026-12-09（V2.15）**：主体与状态锚——动作句必须写明是谁在做（人名／她他／身体部位），画面超过一个人禁用「两人／他们／一人」；每组补 `stage`（姿态·位置·朝向·空间）、每镜补 `who` 与 `state`，跨组用「承接 KB_… 末帧」交接，机器校验扩到 CT37–CT38。上一次 **2026-12-08（V2.14）**：动作连续性——动作写成串行清单会被模型演成分解动作；改为动作链＋「同时／已经／还没」＋缓动词＋起势＋微动作，反向词加四条，新增 CT36。上一次 **2026-11-26（V2.13）**：场景卡（光线来源／拍摄规格）、整场级前置单元与节拍、A/B 构图雷区、角色卡音色块（CT34–CT35）。上一次 **2026-11-26（V2.12）**：图像资产层落地——站位图／色卡／角色设计卡／分镜图四类资产、记录镜头定式、参考链拆成身份链与空间链；分镜图按组时长决定是否挂；素材上限与提示词字数按平台实测写死。上一次 **2026-11-19**：闸门脚本装回仓库、素材回读真的能回读（PySceneDetect 切镜、黑帧判定、`selftest.py`）。上一次 **2026-11-12**：从 lemo-opuscar 补四份写法库，机器校验扩到 CT13–CT15。上一次 **2026-11-11**：接入八份写法库（关键词 41/42/48/55、分镜 43/44/46/47），扩到 CT09–CT12。发版与打 tag 的流程见 [RELEASE.md](RELEASE.md)。
 
 ## 数据来源与许可
 
@@ -182,5 +185,5 @@ drama-pipeline-gate/
 ## 说明
 
 - 技能里提到的"第 X 集"没有固定格式，按你的项目命名来。
-- 回归测试在 `keyword-script-creation/tests/`：`python tests/run_all.py`。它会重建四库（需本机有规范 docx，没有就设 `KW_SPEC_DOCX`，缺失时自动跳过）、构建并校验竖屏与短篇样例、检验台词覆盖、跨表正负例、CT16–CT35 正负例，并比对两个技能里 `ct_rules.py` 的副本是否一致。真实剧本的 ingest 产物不在仓库里；要跑真实分镜那一步，设 `KW_REAL_STORYBOARD` 与 `KW_REAL_SCRIPT`。
+- 回归测试在 `keyword-script-creation/tests/`：`python tests/run_all.py`。它会重建四库（需本机有规范 docx，没有就设 `KW_SPEC_DOCX`，缺失时自动跳过）、构建并校验竖屏与短篇样例、检验台词覆盖、跨表正负例、CT16–CT38 正负例，并比对两个技能里 `ct_rules.py` 的副本是否一致。真实剧本的 ingest 产物不在仓库里；要跑真实分镜那一步，设 `KW_REAL_STORYBOARD` 与 `KW_REAL_SCRIPT`。
 - 依赖：Python 3.10+、`openpyxl`、`python-docx`；闸门侧另需 `ffmpeg`（`GATE_FFMPEG` 可指定路径），切镜推荐再装 `scenedetect` + `opencv-python-headless`（没装则退回 ffmpeg 灰度+彩色差并集）。

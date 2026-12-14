@@ -62,6 +62,7 @@ CT30 声线锚点 —— 台词角色的音色要在锚点里写、人声层要�
     （镜头时长字段 keyword 层叫 dur、storyboard 层叫 duration，_head_text 两者都认）。
     CT13 只在关键词层（台词挂在镜头 dialogue 上）；CT14 只在关键词层（movement 是参数槽）；
     CT15 两层都查（关键词看 groups[].duration，分镜看 units[].duration）。
+CT36 动作连续性 —— 串行清单／缺缓动词／缺微动作（V2.14）
 """
 
 import difflib
@@ -560,6 +561,8 @@ def check_storyboard(data):
     _ct26_short(units, out)
     _ct27_multishot(units, out)
     _ct35_rhythm(units, out)  # V2.13
+    _ct36_continuity(units, out)  # V2.14
+    _ct37_subject(units, out, _anchor_names(data), strict_head=False)  # V2.15
     _ct20_layers(units, out)
     return out
 
@@ -636,6 +639,9 @@ def check_keyword(data):
         _ct31_roles(gid, g, out)  # V2.10
         _ct32_prompt(gid, g, out)  # V2.11
         _ct27_multishot([g], out)
+        _ct36_continuity([g], out)  # V2.14
+        _ct37_subject(g.get("shots") or [], out, _anchor_names(data))  # V2.15
+        _ct38_state(gid, g, out)  # V2.15
         _ct18_color(gid, g, cards, out)
         _ct19_fight(gid, g, out)
         _ct21_reverse(gid, g, out)
@@ -911,9 +917,32 @@ LANDING_ALIAS = {"并进": "merge", "并入": "merge", "merge": "merge", "merge_
 #: 分镜图（关键帧）作为参考时的写法：占一张图片名额、不参与身份链；可以兼首帧（V2.12）
 # ---- V2.5 多镜组与图锚 ----
 MULTI_MAX = 6                                   # 单组最多 6 镜（用户 2026-11-26 定）
+# ---------------- V2.15 · 主体与状态锚 ----------------
+# 动作句允许的「开头主体」词：角色名由数据注入，这里放通用代词与身体部位
+SUBJECT_HEAD_RE = re.compile(
+    r"^\s*(?:[\u4e00-\u9fa5]{1,4}(?:说|把|从|在|向|朝|用|以|的))|"
+    r"^(?:她|他|它|我|你|两人|二人|三人|众人|大家)"
+)
+# 身体部位开头＝省略主语的写法（「下唇先动」「手在桌沿」），单独认，不报
+BODY_HEAD_RE = re.compile(
+    r"^\s*(?:下唇|上唇|唇|嘴角|下颌|下巴|眼|眉|睫毛|鼻|喉|肩|背|腰|手|手指|指节|指尖|食指|中指|无名指|拇指|"
+    r"掌|腕|臂|腿|脚|膝|身体|上身|重心|呼吸|胸口|左手|右手|左臂|右臂|左腿|右腿|双手|双臂|双脚|双肩|肩头|后背|腰侧)"
+)
+ACTION_WORD_RE = re.compile(
+    r"(推|拉|走|站|坐|起|抬|放|拿|递|转|点|握|抓|松|按|靠|倚|蹲|跪|躺|趴|低|回|退|进|迈|跨|动|说|问|答|"
+    r"喊|叫|笑|哭|叹|喘|吞|咽|咬|舔|吻|看|望|瞄|瞥|瞪|眯|皱|扬|撇|摇|晃|颤|抖|伸|缩|挪|挣|抵|撑|扶|托|"
+    r"开|关|敲|拍|甩|扯|折|拧|撕|扔|接|举|挥|抹|擦|蹭|戳|拨|挑|拢|摸|抚|搂|抱|背|扛|拖|拽|送|收|让|换)"
+)
+# 状态锚：姿态 / 方位空间
+STATE_POSTURE_RE = re.compile(r"(站|坐|跪|蹲|躺|趴|靠|倚|半跪|斜倚|并肩|垂手|蜷|缩)")
+STATE_PLACE_RE = re.compile(
+    r"(左|右|前|后|中|旁|上|下|里|外|边|角|门口|窗|桌|椅|床|地|车厢|厅|屋|房|室|院|街|巷|廊|楼梯|厨房|卧室|客厅|办公室|阳台|柜台|灶台)"
+)
+STATE_NONE_HINT = "整组没有开场状态锚"
+
 SHOT_MARK_RE = re.compile(
     r"镜\s*([0-9０-９一二三四五六七八九十]+)\s*(?:[（(][^）)]{0,24}[）)])?\s*[：:．.、]")
-GROUP_PRONOUN_RE = re.compile(r"两人|二人|仨人|三人|四人|数人|众人|一群人|他们|她们|大家")
+GROUP_PRONOUN_RE = re.compile(r"两人|二人|仨人|三人|四人|数人|众人|一群人|一人|另一人|其中一人|他们|她们|大家")
 IMG_ANCHOR_RE = re.compile(r"\[图锚\s*([A-Za-z0-9_\-]+)\s*\]")
 
 BOARD_KINDS = ("board", "boards", "分镜图", "关键帧", "kb", "kb_", "keyframe")
@@ -1569,6 +1598,133 @@ def _ct34_scene(data, out):
 RHYTHM_MAX_SHOTS = 8
 RHYTHM_FLAT_SPREAD = 0.3
 RHYTHM_REPEAT = 4
+SEQ_CONNECTOR = re.compile(r"(然后|接着|随后|紧接着|之后就|之后又|片刻后|稍后)")
+OVERLAP_MARK = re.compile(r"(同时|一边|边[^，。；、]{1,6}边|已经|还没|尚未|余势|惯性|顺势|借着|趁着|承接|延续)")
+EASE_MARK = re.compile(r"(缓|慢|渐|疾|猛|急|突然|一顿|顿住|停了|停了下|停住|半拍|加速|减速|回弹|收势|起势|惯性|余势|划过|划上|甩)")
+MICRO_MARK = re.compile(r"(呼吸|起伏|鼻息|眨眼|眼睫|手指|指尖|目光|视线|衣料|衣摆|袖子|发丝|头发|重心|肩膀|喉结|喉头|胸口)")
+
+
+def _anchor_names(data):
+    """收集角色锚点表里的全部 id/name，用于主体核对（CT37-③）。"""
+    names = set()
+    for blk in ("characters", "assets", "anchors", "references"):
+        obj = data.get(blk) if isinstance(data, dict) else None
+        if isinstance(obj, dict):
+            for bucket in ("characters", "staging", "scenes", "boards", "items"):
+                for c in obj.get(bucket) or []:
+                    if isinstance(c, dict):
+                        for k in ("id", "name"):
+                            if c.get(k):
+                                names.add(str(c[k]))
+        elif isinstance(obj, list):
+            for c in obj:
+                if isinstance(c, dict):
+                    for k in ("id", "name"):
+                        if c.get(k):
+                            names.add(str(c[k]))
+    return names
+
+
+def _ct37_subject(items, out, names=(), strict_head=True):
+    """规则 CT37（V2.15）：动作必须写明是谁在做，且主体必须在锚点表里。
+
+    三条判据：
+      CT37-① 动作文本有动词却不以主体开头（也不以身体部位开头）→ 谁在做说不清
+      CT37-② 动作/画面里出现集体词，而 who 没写全 → 模型会摊派动作
+      CT37-③ who 里出现锚点表之外的名字 → 串角风险
+    """
+    names = {n for n in (names or ()) if n}
+    for it in items or []:
+        act = str(it.get("act") or it.get("action") or "").strip()
+        pic = str(it.get("content") or it.get("pic") or "").strip()
+        who = str(it.get("who") or "").strip()
+        sid = str(it.get("id") or it.get("unit") or "?")
+
+        # ③ 主体必须在锚点表
+        if who and names:
+            toks = [t.strip() for t in re.split(r"[＋+、,，/／]", who) if t.strip()]
+            unknown = [t for t in toks if t not in names and not len(t) > 6]
+            if unknown:
+                out.append({"level": "warning", "code": "CT37", "ref": sid, "msg": 
+                            "主体「%s」不在角色锚点表里——同名不同人会串角（61 §三）" % "、".join(unknown)})
+
+        # ② 集体词却没点全
+        blob = act + " " + pic
+        pron = GROUP_PRONOUN_RE.search(blob)
+        if pron and len([t for t in re.split(r"[＋+、,，/／]", who) if t.strip()]) < 2:
+            out.append({"level": "warning", "code": "CT37", "ref": sid, "msg": 
+                        "用了「%s」而主体没点名——模型会把动作摊给画面里任一角色（61 §二）" % pron.group(0)})
+
+        # ① 动作没写主体（仅关键词侧：分镜的 action 是内部数值，主体在 content 里）
+        #    纯环境镜头（画面里没有人名、也没有身体部位）不判——道具自己动不需要主语
+        persons = {n for n in names if n in (act + pic)} if names else set()
+        has_person = bool(persons)
+        # 身体部位开头只在画面里只有一个人时才合规（单人特写可省略主语）
+        body_ok = bool(BODY_HEAD_RE.match(act)) and len(persons) <= 1
+        if strict_head and has_person and len(act) >= 6 and ACTION_WORD_RE.search(act):
+            head = act[:12]
+            named = any(n and n in head for n in names)
+            # 道具/环境当主语（「吊环整排甩起」）时，主体已在画面描述里，不报
+            prop_head = bool(pic) and any(act[:k] in pic for k in (2, 3, 4))
+            if not named and not prop_head and not body_ok and not SUBJECT_HEAD_RE.match(act):
+                out.append({"level": "warning", "code": "CT37", "ref": sid, "msg": 
+                            "动作没写谁在做：%s…（61 §一：动作句以主体开头，或写 who 字段）" % act[:14]})
+
+
+def _ct38_state(gid, g, out):
+    """规则 CT38（V2.15）：每组要有开场状态锚——姿态 + 位置朝向 + 所在空间。
+
+    三条判据：
+      CT38-① 组级 stage 与各镜 state 全空 → 整组没有初始姿态
+      CT38-② state 有姿态却缺位置/空间 → 只说了「坐着」，没说坐在哪
+      CT38-③ state 有位置却缺姿态 → 只说了「在桌旁」，没说是站是坐
+    """
+    shots = g.get("shots") or []
+    stage = str(g.get("stage") or "").strip()
+    states = [str(s.get("state") or "").strip() for s in shots if isinstance(s, dict)]
+    states = [x for x in states if x]
+    if not stage and not states:
+        out.append({"level": "warning", "code": "CT38", "ref": gid, "msg": 
+                    STATE_NONE_HINT + "——模型不知道人在哪、是站是坐，只能凭空起势（61 §四）"})
+        return
+    for s, st in zip([s for s in shots if isinstance(s, dict)], [str(x.get("state") or "").strip() for x in shots if isinstance(x, dict)]):
+        if not st:
+            continue
+        sid = str(s.get("id") or gid)
+        has_post = bool(STATE_POSTURE_RE.search(st))
+        has_place = bool(STATE_PLACE_RE.search(st))
+        if has_post and not has_place:
+            out.append({"level": "warning", "code": "CT38", "ref": "%s-%s" % (gid, sid), "msg": 
+                        "状态锚只有姿态没有位置（「%s」）——补在哪、朝哪（61 §四）" % st[:16]})
+        if has_place and not has_post:
+            out.append({"level": "warning", "code": "CT38", "ref": "%s-%s" % (gid, sid), "msg": 
+                        "状态锚只有位置没有姿态（「%s」）——补站/坐/靠/蹲（61 §四）" % st[:16]})
+
+
+def _ct36_continuity(items, out):
+    """CT36 动作连续性：串行清单 / 缺缓动词 / 缺微动作（V2.14）。"""
+    for i, u in enumerate(items or []):
+        uid = _s(u.get("no")) or _s(u.get("id")) or "#{}".format(i + 1)
+        parts = [_s(u.get("action"))]
+        for sh in (u.get("shots") or []):
+            if isinstance(sh, dict):
+                parts.append(_s(sh.get("act")) or _s(sh.get("action")))
+        text = " ".join(x for x in parts if x).strip()
+        if len(text) < 8:
+            continue
+        seq = SEQ_CONNECTOR.findall(text)
+        if len(seq) >= 2 and not OVERLAP_MARK.search(text):
+            out.append({"level": "warning", "code": "CT36", "ref": uid,
+                        "msg": "动作写成串行清单（{} 个『{}』，且没有『同时/已经/还没』）——"
+                               "模型会演完一个再起下一个；改法见 references/59-动作连续性.md".format(
+                                   len(seq), seq[0])})
+        if len(text) >= 15 and not EASE_MARK.search(text) and not OVERLAP_MARK.search(text):
+            out.append({"level": "warning", "code": "CT36", "ref": uid,
+                        "msg": "动作缺缓动词（缓/急/慢半拍/顿住/惯性）——匀速会被看成机械臂（59 §②③）"})
+        if not MICRO_MARK.search(text):
+            out.append({"level": "warning", "code": "CT36", "ref": uid,
+                        "msg": "整段动作没有一处微动作（呼吸/眨眼/手指/衣摆/重心）——"
+                               "动作间隙人会像被按下暂停键（59 §⑤）"})
 
 
 def _ct35_rhythm(units, out):

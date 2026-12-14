@@ -192,12 +192,16 @@ def prompt_cell(g, meta, anchors=None):
 def shots_cell(g):
     wins, _ = shot_windows(g)
     lines = []
+    if g.get("stage"):
+        lines.append("本组开场状态：%s" % g["stage"])
     for s, (a, b) in zip(g.get("shots", []), wins):
         seg = "%s｜%s｜%.1f秒（%.1f—%.1f）｜%s｜%s" % (
             s.get("id", ""), s.get("size", ""), float(s.get("dur", 0)), a, b,
             s.get("cam", ""), s.get("pic", ""))
         if s.get("act") and s.get("act") not in seg:
             seg += "｜" + s["act"]
+        if s.get("state"):
+            seg += "｜状态锚：" + str(s["state"])
         lines.append(seg)
     link = g.get("link") or (g.get("shots") or [{}])[-1].get("note", "")
     if link:

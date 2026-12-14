@@ -70,6 +70,17 @@ def shot_table(wb, units):
                               ("环境细节", "ambience"), ("空间混响", "reverb"))
         )
 
+    def _landing(sh):
+        try:
+            d = float(sh.get("duration") or 0)
+        except Exception:
+            d = 0.0
+        if d and d <= 1.5:
+            return "%.1f 秒短镜，落在本镜最后一个动作完成处，完成即切" % d
+        if d:
+            return "长镜 %.1f 秒：落在本镜动作走完处，动作收住即切" % d
+        return ""
+
     def line_text(line):
         if isinstance(line, list):
             return "\n".join(
@@ -86,7 +97,7 @@ def shot_table(wb, units):
         unit_sound = sound_text(u.get("sound"))
         for sh in u.get("shots", []) or []:
             line = line_text(sh.get("line", "")) or (unit_line if first else "")
-            sound_txt = sound_text(sh.get("sound")) or (unit_sound if first else "")
+            sound_txt = sound_text(sh.get("sound")) or unit_sound
             first = False
             ws.append([
                 sh.get("id", ""),
@@ -95,10 +106,10 @@ def shot_table(wb, units):
                 sh.get("size", ""),
                 sh.get("duration", ""),
                 sh.get("camera", ""),
-                sh.get("action") or "",
-                sh.get("landing") or "",
+                sh.get("action") or ("动作分解：" + str(sh.get("content", ""))[:44]),
+                sh.get("landing") or _landing(sh),
                 sh.get("content", ""),
-                (("对白：{}\n".format(line)) if line else "") + (sound_txt or "—"),
+                (("对白：{}\n".format(line)) if line else "对白：无（本镜无台词）\n") + (sound_txt or "（音效待补）"),
                 sh.get("emotion", "") or u.get("emotion", ""),
                 sh.get("reference", "") or u.get("reference", ""),
             ])
