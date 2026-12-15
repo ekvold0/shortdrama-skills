@@ -4,7 +4,39 @@
 
 - 倒序排列，日期按改动落盘的日期（UTC+8）。
 - 只写**已经落在仓库里**的东西；计划与待拍板的事单独放在每节末尾的「已知局限与待定」。
-- 机器校验规则码 CT00–CT38 的实现都在两边同源的 `scripts/ct_rules.py` 里，一份逻辑、两个副本。
+- 机器校验规则码 CT00–CT39 的实现都在两边同源的 `scripts/ct_rules.py` 里，一份逻辑、两个副本。
+
+---
+
+## 2026-12-15 — V2.16：长短组模式（CT39）
+
+用户需求：保留现有 4–15 秒的短组做法，再加一种「单组序列组 16–30 秒」的长视频模式，模型由使用者逐组自主选择（happywan / seedance 2.5）；后续定为长组 16–45 秒（happywan 单条最长 45 秒，已平台实测 2026-12-15），长短组共用一份 Excel 交付件。
+
+### 新增
+
+- 两个模式：短组 `short`（4–15 秒，2.0 默认）与长组 `long`（16–45 秒；2.5 flash／2.5 标准版 16–30 秒、happywan 16–45 秒）。组头写 `group_mode: short | long`，不写按时长推断（≤15 短、≥16 长），矛盾报错。
+- 档位 `happywan`：只用于长组、单条最长 45 秒；素材名额与音频规则平台未实测，不拦。
+- 机器规则 **CT39**（`ct_rules._ct39_mode`）：短组 >15 秒、长组 <16 或 >45 秒、长组配 2.0、时长超模型上限（2.5 系列 >30、happywan >45）报 error；`group_mode` 非法值 warning。分镜层（单元）与关键词层（组）都生效。
+- `keyword-script-creation/references/62-长组模式.md`：短组长组对照、什么时候用长组、按秒数分段写法（组内 2–8 镜）、分镜图必挂 `kind: board` + `role: first_frame`、组末记录镜头。
+- `keyword-script-creation/tests/make_long_fixture.py` 与 `examples/example_long.json`：长组端到端样例（happywan 30 秒 6 镜、2.5-flash 24 秒 6 镜），`run_all.py` 新增「3b」步骤构建 Excel 并断言时长列带「长组·happywan」「长组·2.5-flash」。
+
+### 改动
+
+- 两侧 `SKILL.md` 升 V2.16：关键词硬规则 47、分镜硬规则 36／38（长组 16–45 秒、单元上限 45 秒、长组必写 `group_mode` 与档位）；规则 31／33／47 的时长与分镜图口径同步到长短组。
+- `keyword-script-creation/references/40-画面参数.md`：档位表补 happywan 行（单条最长 45 秒，平台实测 2026-12-15）；新增「长短组模式」段落；档位与分镜图口径按长短组改写。
+- `verify.py` / `ct_rules.py`（两侧同源）、`build_xlsx.py`：关键词总览表加「组模式」列（短组／长组），明细表时长列带「（短组）／（长组·happywan）」；分镜 `verify.py` 单元时长上限 15→45；闸门 `run_generate.py` 时长上限按档位改（2.0 15、2.5 系列 30、happywan 45），`gate.py` 组时长校验同步。
+- `keyword-script-creation/templates/01-序列组字段模板.md`、`04-数据文件schema.md`、`05-交付物清单.md`：加 `group_mode` 字段与两档说明。
+- `ct_v2_cases.py` 加 `case_ct39_mode` 正负例；`example_long.json` 夹具修过两处：8 镜会被 CT27 报超 6 镜，改 6 镜；3.75×8 四舍五入合计 29.9 与组时长 30 不等，改 5.0×6。
+
+### 校验
+
+`ct_v2_cases.py` CT16–CT39 全过；`run_all.py` 全部回归通过（含长组样例 build+verify）；分镜 `example_storyboard.json` 通过；闸门 `selftest.py` 9 项、`run_generate_selftest.py` 19 项 0 失败；两侧 `ct_rules.py` / `cine_tech.json` 副本 hash 一致；发布仓同步后复跑同样通过。真实 03 集未重跑（长短组规则只影响生成校验，03 集无长组）。
+
+### 已知局限与待定
+
+- happywan 的素材名额与音频规则未实测，代码只卡 45 秒时长；按平台页面当前值填。
+- 长组只能选 2.5 flash／2.5 标准版／happywan；31–45 秒只有 happywan。2.0 不能做长组。
+- 竖屏短剧仍禁 2.5；竖屏长组只能走 happywan（硬规则 21 与 40 §长短组口径）。
 
 ---
 

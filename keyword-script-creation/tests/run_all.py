@@ -74,6 +74,21 @@ def main():
     run(os.path.join(SKILL, "scripts", "verify.py"),
         os.path.join(SKILL, "examples", "example_shortfilm.json"), "--strict")
 
+    # 3b. 长组模式夹具（V2.16：happywan 30 秒 / 2.5 flash 24 秒），并核对 Excel「时长」列带出组模式
+    run(os.path.join(HERE, "make_long_fixture.py"))
+    run(os.path.join(SKILL, "scripts", "build_xlsx.py"),
+        os.path.join(SKILL, "examples", "example_long.json"),
+        "--out", os.path.join(OUT, "长组样例.xlsx"))
+    run(os.path.join(SKILL, "scripts", "verify.py"),
+        os.path.join(SKILL, "examples", "example_long.json"), "--strict")
+    from openpyxl import load_workbook
+    wb = load_workbook(os.path.join(OUT, "长组样例.xlsx"))
+    ws = wb["关键词脚本"]
+    durs = [ws.cell(row=r, column=2).value for r in range(2, ws.max_row + 1)]
+    assert any("长组·happywan" in str(x) for x in durs), durs
+    assert any("长组·2.5-flash" in str(x) for x in durs), durs
+    print("长组模式样例：Excel 时长列 %s" % durs)
+
     # 4. 覆盖检查必须能抓出漏掉的台词
     d = json.load(open(os.path.join(SKILL, "examples", "example_kwdata.json"), encoding="utf-8"))
     d["groups"][0]["shots"][0]["dialogue"] = ""

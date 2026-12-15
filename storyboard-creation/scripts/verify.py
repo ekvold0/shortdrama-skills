@@ -28,7 +28,7 @@ import sys
 
 SIZES = ["ELS", "LS", "FS", "MS", "中近景", "MCU", "CU", "ECU", "OTS"]
 MAX_SHOT = {"vertical": 8.0, "horizontal": 10.0, "shortfilm": 15.0}
-UNIT_MIN, UNIT_MAX = 4.0, 30.0  # V2.3：上限按最高档位（2.5 组 4-30 秒）；2.0 的 15 秒另行告警
+UNIT_MIN, UNIT_MAX = 4.0, 45.0  # V2.16：长组模式 16–45 秒（happywan 最长 45 秒）；短组 4–15、2.5 组 4–30
 TIER15_MAX = 15.0  # Seedance 2.0 单组上限
 TOLERANCE = 0.05
 
@@ -163,8 +163,14 @@ def main():
             fails.append("单元 {} 时长 {:.1f} 秒，超过 {:.0f} 秒上限".format(uid, usum, UNIT_MAX))
         elif usum > TIER15_MAX + 1e-9:
             tier = str(u.get("tier") or u.get("model") or meta.get("tier") or meta.get("model") or "").lower()
-            if "2.5" not in tier:
-                warns.append("单元 {} 时长 {:.1f} 秒，超过 Seedance 2.0 的 15 秒上限——确要这么长就在单元里写 tier: 2.5".format(uid, usum))
+            if "happywan" in tier or "happy" in tier:
+                pass  # 长组 16–45 秒
+            elif "2.5" in tier:
+                if usum > 30.0 + 1e-9:
+                    fails.append("单元 {} 时长 {:.1f} 秒，超过 2.5 的单组上限 30 秒（长组 >30 秒用 happywan，最长 45 秒）".format(uid, usum))
+            else:
+                warns.append("单元 {} 时长 {:.1f} 秒，超过 Seedance 2.0 的 15 秒上限——"
+                             "长组请写 group_mode: long 与 tier: 2.5 flash / 2.5 / happywan".format(uid, usum))
 
         sound = u.get("sound")
         if isinstance(sound, dict):

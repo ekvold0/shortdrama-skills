@@ -65,6 +65,11 @@ TIERS = {
     "2.5":        {"img": 30, "vid": 10, "aud": 10, "group_sec": 30, "shot_sec": 30,
                    "audio_alone": True,  "ref_min": 4, "ref_max": 30, "ref_group_sec": 30,
                    "min_sec": 4},
+    # V2.16 happywan：单条最长 45 秒（平台实测 2026-12-15）；素材名额与音频规则未实测，
+    # 这里不拦素材数（给大数），时长按 45 秒卡。
+    "happywan":   {"img": 999, "vid": 999, "aud": 999, "group_sec": 45, "shot_sec": 45,
+                   "audio_alone": True,  "ref_min": 4, "ref_max": 45, "ref_group_sec": 45,
+                   "min_sec": 4},
 }
 
 KIND_ALIAS = {
@@ -76,10 +81,12 @@ KIND_ALIAS = {
 
 
 def norm_tier(t):
-    """把 2.0 / 2.5 / 2.5 flash / 2.5 标准版 归到三档之一。"""
+    """把 2.0 / 2.5 / 2.5 flash / 2.5 标准版 / happywan 归到档位之一。"""
     s = str(t or "").strip().lower()
     if not s:
         return ""
+    if "happywan" in s:
+        return "happywan"
     if "flash" in s:
         return "2.5-flash"
     if "2.5" in s:

@@ -298,7 +298,11 @@ def neg_cell(g, meta):
 def dur_cell(g):
     d = float(g.get("duration", 0) or 0)
     tag = "【2.5模型】" if str(g.get("model")) == "2.5" and "【2.5模型】" not in str(g.get("no", "")) else ""
-    return "%.1f秒%s" % (d, tag)
+    gm = "长组" if d > 15.0 else "短组"
+    model = str(g.get("model") or g.get("tier") or "2.0")
+    if model.lower() != "2.0":
+        gm = "%s·%s" % (gm, model)
+    return "%.1f秒%s（%s）" % (d, tag, gm)
 
 
 def row_values(g, meta, anchors=None):
@@ -401,7 +405,7 @@ def sheet_main(wb, d, meta):
 
 def sheet_overview(wb, d, meta):
     ws = wb.create_sheet("全片序列组总览")
-    head = ["序号", "幕", "场", "序列组编号", "场景名称", "时长(秒)", "模型", "核心事件/对白", "累计(秒)", "关键节点"]
+    head = ["序号", "幕", "场", "序列组编号", "场景名称", "时长(秒)", "模型", "组模式", "核心事件/对白", "累计(秒)", "关键节点"]
     ws.append(head)
     style_header(ws, 1, len(head))
     acc = 0.0
@@ -410,15 +414,15 @@ def sheet_overview(wb, d, meta):
         acc = round(acc + dur, 1)
         event = g.get("event") or (g.get("shots") or [{}])[0].get("pic", "")
         vals = [i, g.get("act", ""), g.get("scene_no", ""), g.get("no", ""), g.get("scene_name", ""),
-                dur, g.get("model", ""), event[:80], acc, g.get("node", "")]
+                dur, g.get("model", ""), ("长组" if dur > 15.0 else "短组"), event[:80], acc, g.get("node", "")]
         ws.append(vals)
-        style_body(ws, ws.max_row, len(head), center_cols=(1, 2, 3, 6, 7, 9))
-        ws.row_dimensions[ws.max_row].height = est_height(vals, [6, 8, 8, 18, 26, 9, 8, 50, 10, 14])
-    for i, w in enumerate([6, 8, 8, 18, 26, 9, 8, 50, 10, 14], 1):
+        style_body(ws, ws.max_row, len(head), center_cols=(1, 2, 3, 6, 7, 8, 10))
+        ws.row_dimensions[ws.max_row].height = est_height(vals, [6, 8, 8, 18, 26, 9, 8, 7, 50, 10, 14])
+    for i, w in enumerate([6, 8, 8, 18, 26, 9, 8, 7, 50, 10, 14], 1):
         ws.column_dimensions[get_column_letter(i)].width = w
-    ws.append(["合计", "", "", "%d组" % len(d["groups"]), "", acc, "", "", acc, ""])
+    ws.append(["合计", "", "", "%d组" % len(d["groups"]), "", acc, "", "", "", acc, ""])
     r = ws.max_row
-    style_body(ws, r, len(head), center_cols=(1, 4, 6, 9))
+    style_body(ws, r, len(head), center_cols=(1, 4, 6, 10))
     for c in range(1, len(head) + 1):
         ws.cell(row=r, column=c).font = Font(name=FONT, size=9, bold=True)
     ws.freeze_panes = "A2"

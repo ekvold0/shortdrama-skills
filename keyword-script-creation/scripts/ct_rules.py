@@ -154,6 +154,16 @@ PROMPT_LIMITS = {"2.0": (3000, 4000), "2.5-flash": (7500, 10000), "2.5": (7500, 
 # 软预算取上限的 3/4，过了就提醒拆组；认不出档位按 2.0 算（保守）。
 PROMPT_SOFT, PROMPT_HARD = PROMPT_LIMITS["2.0"]
 SCHEMA_KNOWN = ("sbdata/1", "kwdata/1")
+# V2.16 · 长短组模式（使用方 2026-12-15 定）：
+# 短组模式 = 单组 4–15 秒（现有）；长组模式 = 单组 16–45 秒（happywan 单条最长 45 秒并进来）。
+# 模型由使用者自选；组模式写在组上（group_mode: short | long），缺省按时长推。
+GROUP_MODES = ("short", "long")
+GROUP_MODE_ALIAS = {"short": "short", "短": "short", "短组": "short", "短组模式": "short",
+                    "long": "long", "长": "long", "长组": "long", "长组模式": "long"}
+SHORT_MIN, SHORT_MAX = 4.0, 15.0
+LONG_MIN, LONG_MAX = 16.0, 45.0
+#: 每个模型的单组上限（秒）。名额未实测的（happywan）返回 0 = 不校验。
+TIER_MAX_SEC = {"2.0": 15.0, "2.5-flash": 30.0, "2.5": 30.0, "happywan": 45.0}
 
 
 def meta_typos(data):
@@ -174,9 +184,12 @@ def meta_typos(data):
 
 
 def _prompt_limits(g):
-    """V2.12：按档位取提示词字数区间（软, 硬）。2.0 = 4000 字，2.5/flash = 10000 字。"""
+    """V2.12：按档位取提示词字数区间（软, 硬）。2.0 = 4000 字，2.5/flash = 10000 字。
+    happywan 的字数上限未实测，返回 None（不校验，CT32 跳过）。"""
     tier = _tier_of(g)
     tl = (tier or "").lower()
+    if "happywan" in tl:
+        return None
     if "2.5" in tl or "flash" in tl:
         return PROMPT_LIMITS["2.5"]
     return PROMPT_LIMITS["2.0"]
@@ -187,7 +200,10 @@ def _ct32_prompt(gid, g, out):
     txt = _s(g.get("prompt"))
     if not txt:
         return
-    soft, hard = _prompt_limits(g)
+    lim = _prompt_limits(g)
+    if not lim:
+        return  # happywan 上限未实测，不报
+    soft, hard = lim
     n = len(re.sub(r"\s", "", txt))
     tier = _tier_of(g) or "2.0"
     if n > hard:
@@ -563,6 +579,8 @@ def check_storyboard(data):
     _ct35_rhythm(units, out)  # V2.13
     _ct36_continuity(units, out)  # V2.14
     _ct37_subject(units, out, _anchor_names(data), strict_head=False)  # V2.15
+    for u in units:
+        _ct39_mode(_s(u.get("id")) or "?", u, out)  # V2.16 组模式
     _ct20_layers(units, out)
     return out
 
@@ -642,6 +660,7 @@ def check_keyword(data):
         _ct36_continuity([g], out)  # V2.14
         _ct37_subject(g.get("shots") or [], out, _anchor_names(data))  # V2.15
         _ct38_state(gid, g, out)  # V2.15
+        _ct39_mode(gid, g, out)  # V2.16 组模式
         _ct18_color(gid, g, cards, out)
         _ct19_fight(gid, g, out)
         _ct21_reverse(gid, g, out)
@@ -682,13 +701,32 @@ NO_TEXT_HIT = ("字幕", "文字叠加", "文字", "水印")
 NO_BGM_HIT = ("bgm", "BGM", "配乐", "背景音乐")
 
 
+def _tier_key(tier):
+    """把 model/tier 归一成四个键：2.0 / 2.5-flash / 2.5 / happywan；认不出原样返回。"""
+    t = (tier or "").strip().lower()
+    if not t:
+        return ""
+    if "happywan" in t or "happy" in t:
+        return "happywan"
+    if "flash" in t:
+        return "2.5-flash"
+    if "2.5" in t:
+        return "2.5"
+    if "2.0" in t or "seedance" in t or t in ("2", "2.0"):
+        return "2.0"
+    return t
+
+
 def _image_limit(tier):
     """CT17 图片上限随档位（需求文档 §FL-04，使用方 2026-11-26 确认数字）。
 
-    Seedance 2.0 系列 9 图 / 2.5 flash 10 图 / 2.5 标准版 30 图；未写档位返回 0（不校验）。
+    Seedance 2.0 系列 9 图 / 2.5 flash 10 图 / 2.5 标准版 30 图；
+    happywan 名额未实测、未写档位都返回 0（不校验）。
     """
     t = (tier or "").lower()
     if not t:
+        return 0
+    if "happywan" in t:
         return 0
     if "flash" in t and "2.5" in t:
         return 10
@@ -711,23 +749,85 @@ def _min_group_sec(tier):
     """CT17 组时长下限随档位（使用方 2026-11-26 平台侧实测后的终版）。
 
     三档的本组生成都是 4–30／4–15 秒区间，**下限一律 4 秒**——没有哪个档位能生成 2–3 秒的组。
+    happywan（长组 16–45 秒）同样从 4 秒起、不接 2–3 秒的组。
     """
     t = (tier or "").lower()
     if not t:
         return 0
-    if "2.5" in t or "2.0" in t or "seedance" in t:
+    if "2.5" in t or "2.0" in t or "seedance" in t or "happywan" in t:
         return 4
     return 0
 
 
 def _ref_sec_range(tier):
-    """单条参考视频/音频的合法秒数区间（三档都是 4–30／4–15，下限 4）。"""
+    """单条参考视频/音频的合法秒数区间（2.0 4–15、2.5 系列 4–30、happywan 4–45）。"""
     t = (tier or "").lower()
+    if "happywan" in t:
+        return (4, 45)
     if "2.5" in t:
         return (4, 30)
     if "2.0" in t or "seedance" in t:
         return (4, 15)
     return None
+
+
+def _group_mode(g):
+    """V2.16：读组模式；没写就按时长推（≤15 秒短组，≥16 秒长组）。"""
+    raw = _s(g.get("group_mode") or g.get("mode_group") or g.get("length_mode")).strip().lower()
+    if raw:
+        return GROUP_MODE_ALIAS.get(raw, raw)
+    try:
+        d = float(g.get("duration") or g.get("dur") or 0)
+    except (TypeError, ValueError):
+        d = 0
+    if d <= 0:
+        return ""
+    return "short" if d <= SHORT_MAX else "long"
+
+
+def _ct39_mode(gid, g, out):
+    """V2.16 组模式：短组 4–15 / 长组 16–45，按模型各自上限判。
+
+    - 短组模式超出 15 秒 → error（16 秒以上要显式写 group_mode: long 或拆组）；
+    - 长组模式不足 16 秒 → error；
+    - 超过 45 秒 → error（happywan 单条最长 45 秒）；
+    - 超过该模型单组上限（2.0 15 / 2.5 系列 30 / happywan 45）→ error；
+    - 长组配 2.0 → error（2.0 最长 15 秒）。
+    """
+    raw = _s(g.get("group_mode") or g.get("mode_group") or g.get("length_mode")).strip().lower()
+    if raw and raw not in GROUP_MODE_ALIAS and raw not in GROUP_MODES:
+        out.append({"level": "warning", "code": "CT39", "ref": gid,
+                    "msg": "group_mode 写了『{}』——只能是 short（短组 4–15 秒）或 long（长组 16–45 秒）".format(raw)})
+        return
+    try:
+        d = float(g.get("duration") or g.get("dur") or 0)
+    except (TypeError, ValueError):
+        d = 0
+    if d <= 0:
+        return
+    mode = _group_mode(g)
+    tier = _tier_of(g)
+    tk = _tier_key(tier)
+    if mode == "short" and d > SHORT_MAX + 0.05:
+        out.append({"level": "error", "code": "CT39", "ref": gid,
+                    "msg": "短组模式单组 4–15 秒，本组 {} 秒——16 秒以上要写 group_mode: long（长组模式），或拆成两组".format(
+                        "%g" % d)})
+    if mode == "long" and d < LONG_MIN - 0.05:
+        out.append({"level": "error", "code": "CT39", "ref": gid,
+                    "msg": "长组模式单组 16–45 秒，本组 {} 秒——不足 16 秒属于短组模式".format("%g" % d)})
+    if d > LONG_MAX + 0.05:
+        out.append({"level": "error", "code": "CT39", "ref": gid,
+                    "msg": "单组 {} 秒超过长组上限 45 秒（happywan 单条最长 45 秒）——拆成两组".format(
+                        "%g" % d)})
+    tmax = TIER_MAX_SEC.get(tk)
+    if tmax and d > tmax + 0.05:
+        out.append({"level": "error", "code": "CT39", "ref": gid,
+                    "msg": "本组 {} 秒超过模型 {} 的单组上限 {} 秒——换 happywan（最长 45 秒）或拆组".format(
+                        "%g" % d, tier, "%g" % tmax)})
+    if mode == "long" and tk == "2.0":
+        out.append({"level": "error", "code": "CT39", "ref": gid,
+                    "msg": "长组（16–45 秒）不能用 Seedance 2.0——2.0 单组最长 15 秒；"
+                           "长组请选 2.5 flash / 2.5 标准版（≤30 秒）或 happywan（≤45 秒）"})
 
 
 def _is_record_shot(sh):

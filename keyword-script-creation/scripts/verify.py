@@ -75,6 +75,7 @@ def check_meta(d):
 
 
 def check_groups(d):
+    import ct_rules  # 层内用 _tier_key / _group_mode；放到函数里避免顶层循环导入
     meta = d.get("meta") or {}
     mode = meta.get("mode")
     groups = d.get("groups") or []
@@ -103,22 +104,33 @@ def check_groups(d):
             last_seq, last_prefix = seq, prefix
         # 时长与模型
         dur = float(g.get("duration", 0) or 0)
-        model = str(g.get("model", "2.0"))
-        if model not in ("2.0", "2.5"):
-            err("model.invalid", gid, "model 必须是 2.0 或 2.5，实际 %r" % model)
-        if mode == "vertical" and model == "2.5":
+        model = str(g.get("model") or g.get("tier") or "2.0")
+        tkey = ct_rules._tier_key(model)
+        if tkey not in ("2.0", "2.5", "2.5-flash", "happywan"):
+            err("model.invalid", gid, "model 必须是 2.0 / 2.5 flash / 2.5 / happywan，实际 %r" % model)
+        if mode == "vertical" and tkey in ("2.5", "2.5-flash"):
             err("model.tag", gid, "竖屏禁用 2.5 模型")
-        if model == "2.5":
+        if tkey in ("2.5", "2.5-flash"):
             if dur > 30.05:
                 err("dur.range", gid, "2.5 模型组 %.1f 秒 > 30 秒" % dur)
             if "【2.5模型】" not in no:
                 warn("model.tag", gid, "2.5 组编号未标【2.5模型】")
+        elif tkey == "happywan":
+            if dur > 45.05:
+                err("dur.range", gid, "happywan 单条最长 45 秒，本组 %.1f 秒 > 45 秒" % dur)
         elif dur < 3.95 or dur > 15.05:
             err("dur.range", gid, "组时长 %.1f 秒不在 4–15 秒" % dur)
+        # 长短组模式（V2.16）：显式写 group_mode 时与时长对齐；没写按时长推
+        gmode = ct_rules._group_mode(g)
+        if gmode == "short" and dur > 15.05:
+            err("dur.mode", gid, "短组模式单组 4–15 秒，本组 %.1f 秒——16 秒以上写 group_mode: long 或拆组" % dur)
+        if gmode == "long" and (dur < 15.95 or dur > 45.05):
+            err("dur.mode", gid, "长组模式单组 16–45 秒，本组 %.1f 秒" % dur)
         # 分镜
         shots = g.get("shots") or []
-        if not (2 <= len(shots) <= (8 if model == "2.5" else 6)):
-            err("shot.count", gid, "分镜 %d 个，应为 2–%d" % (len(shots), 8 if model == "2.5" else 6))
+        if not (2 <= len(shots) <= (8 if tkey in ("2.5", "2.5-flash", "happywan") else 6)):
+            err("shot.count", gid, "分镜 %d 个，应为 2–%d" % (
+                len(shots), 8 if tkey in ("2.5", "2.5-flash", "happywan") else 6))
         wins, total = durations(g)
         if abs(total - dur) > 0.051:
             err("dur.sum", gid, "分镜合计 %.1f 秒 ≠ 组时长 %.1f 秒" % (total, dur))

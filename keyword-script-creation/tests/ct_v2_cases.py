@@ -908,6 +908,37 @@ def case_ct38_state():
            ct_rules.check_keyword(dict(base, groups=[stage_only])), "CT38", "warning", want=False)
 
 
+def case_ct39_mode():
+    """CT39 长短组模式：短组 4–15 / 长组 16–45，按模型上限判（V2.16）。"""
+    def g(dur, model, **kw):
+        d = {"no": "S03-XZ-001", "duration": dur, "model": model,
+             "shots": [{"id": "1", "pic": "他推门"}]}
+        d.update(kw)
+        return ct_rules.check_keyword({"schema": "kwdata/1", "groups": [d]})
+
+    expect("CT39 短组 12.3 秒 → 不报", g(12.3, "2.0"), "CT39", want=False)
+    expect("CT39 短组模式写 20 秒 → 报短组超 15 秒", g(20.0, "2.5", group_mode="short"),
+           "CT39", "error")
+    expect("CT39 长组 20 秒 + 2.5 → 不报", g(20.0, "2.5", group_mode="long"),
+           "CT39", want=False)
+    expect("CT39 长组 20 秒没写 group_mode → 按时长推为长组，不报", g(20.0, "2.5"),
+           "CT39", want=False)
+    expect("CT39 长组配 2.0 → 报 2.0 最长 15 秒", g(20.0, "2.0", group_mode="long"),
+           "CT39", "error")
+    expect("CT39 长组 35 秒 + 2.5 → 报超 2.5 的 30 秒上限", g(35.0, "2.5", group_mode="long"),
+           "CT39", "error")
+    expect("CT39 长组 35 秒 + happywan → 不报", g(35.0, "happywan", group_mode="long"),
+           "CT39", want=False)
+    expect("CT39 长组 46 秒 + happywan → 报超 45 秒上限", g(46.0, "happywan", group_mode="long"),
+           "CT39", "error")
+    expect("CT39 长组只写 10 秒 → 报不足 16 秒", g(10.0, "2.5", group_mode="long"),
+           "CT39", "error")
+    expect("CT39 分镜层单元 35 秒 + happywan → 不报",
+           ct_rules.check_storyboard({"schema": "sbdata/1", "units": [
+               {"id": "U01", "duration": 35.0, "tier": "happywan",
+                "group_mode": "long", "shots": [PLAIN_SHOT]}]}), "CT39", want=False)
+
+
 def main():
     for fn in (case_ct16, case_ct20, case_ct17, case_ct17_dur, case_ct18, case_ct18_hex,
                case_ct19, case_ct21, case_ct24, case_assets, case_ct25_cover, case_no_false_red,
@@ -919,10 +950,10 @@ def main():
                case_ct25_shotdim, case_ct30_voice, case_ct31_roles,
                case_ct32_prompt, case_ct33_contract,
                case_ct34_scene, case_ct35_rhythm, case_ct36_continuity,
-               case_ct37_subject, case_ct38_state):
+               case_ct37_subject, case_ct38_state, case_ct39_mode):
         print("\n--- %s" % fn.__name__)
         fn()
-    print("\n%s" % ("CT16–CT38 正负例全部通过。" if not FAILS
+    print("\n%s" % ("CT16–CT39 正负例全部通过。" if not FAILS
                     else "失败 %d 项：%s" % (len(FAILS), "；".join(FAILS))))
     return 0 if not FAILS else 1
 

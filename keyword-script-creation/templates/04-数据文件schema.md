@@ -183,13 +183,14 @@
 | `cards.*.chain` | 是 | `identity`＝身份链，**不许有 `derived_from`**；空间类写 `spatial`（CT23） |
 | `assets.staging[].scene_ref` | 是 | 站位图必须挂原始场景图；缺即 error（CT23） |
 | `assets.boards[].path` | 是 | 分镜图文件；给了 root 时校验存在（CT25） |
-| `groups[].tier` | 是 | `"2.0"` / `"2.5 flash"` / `"2.5"`，决定图片上限 9/10/30（CT17）；也可写 `model` |
+| `groups[].tier` | 是 | `"2.0"` / `"2.5 flash"` / `"2.5"` / `"happywan"`，决定图片上限 9/10/30（happywan 未实测不校验）（CT17）；也可写 `model` |
+| `groups[].group_mode` | 否（V2.16） | `"short"`（短组 4–15 秒）或 `"long"`（长组 16–45 秒）；不写按时长推断；写了与时长矛盾或长组配 2.0 由 CT39 报 error |
 | `groups[].refs[].no/kind/file` | 是 | 与正文 `[图片N]` 双向对齐；`file` 缺即 error（CT17） |
 | `groups[].refs[].sec` | 否 | **V2.3 新增**：视频／音频参考的时长（秒），写 `sec` 或 `duration`。kind=video/audio 时校验区间——2.0 单条 4–15 秒，2.5 flash／2.5 标准版单条 4–30 秒，越界 error（CT17） |
 | `groups[].stage` | 是（V2.15） | 本组开场状态锚：空间＋在场者姿态位置；跨组写「承接 KB_… 末帧：…」。与首镜 `state` 至少有一个，全空即 CT38 |
 | `shots[].who` | 是（V2.15） | 本镜动作主体，多人用 `＋`；纯环境镜头写 `环境`。名单不在角色锚点表时 CT37-③ |
 | `shots[].state` | 状态变化时必填（V2.15） | 本镜在场者姿态＋位置＋朝向＋空间，多人分号隔开；缺姿态或缺位置各自 CT38 |
-| `groups[].duration` | 是 | 组时长：2.0 4–15 秒、2.5 flash／2.5 标准版 4–30 秒；**下限一律 4 秒**，低于即 error（CT17） |
+| `groups[].duration` | 是 | 组时长：2.0 4–15 秒、2.5 flash／2.5 标准版 4–30 秒、happywan 4–45 秒（长组 16–45）；**下限一律 4 秒**，低于即 error（CT17）；短组>15、长组<16 由 CT39 报 error |
 | `groups[].refs[].role` | 否 | **V2.4 新增**：`first_frame`（2.0 分镜图＝整组生成起点）／`shot_ref`（2.5 flash 与标准版 分镜图＝单镜画面参考） |
 | 分镜图 kind | — | **V2.4**：分镜图的 `kind` 写 `board`（或 `分镜图`／`关键帧`）。判别出是分镜图时**不计入图片名额**，且不参与身份链 |
 | `groups[].ref_mode` | 否 | **V2.3 新增**：组头写 `text` ＝ 本组刻意走纯文字路径。不写、又既无 refs 也无 `[图片N]` → warning（CT17） |
